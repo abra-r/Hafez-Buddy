@@ -9,16 +9,23 @@ export default function App() {
   const [busy, setBusy] = useState(false);
   const [recording, setRecording] = useState(false);
   const [startingRecording, setStartingRecording] = useState(false);
+  const [recordingMode, setRecordingMode] = useState("ayah");
+  const [recordingElapsed, setRecordingElapsed] = useState(0);
   const recorderRef = useRef(null);
   const recordingStreamRef = useRef(null);
   const recordingChunksRef = useRef([]);
   const recordingFailedRef = useRef(false);
   const mountedRef = useRef(true);
+  const recordingTimerRef = useRef(null);
 
   function releaseRecordingStream() {
     recordingStreamRef.current?.getTracks().forEach((track) => track.stop());
     recordingStreamRef.current = null;
     recorderRef.current = null;
+    if (recordingTimerRef.current) {
+      window.clearInterval(recordingTimerRef.current);
+      recordingTimerRef.current = null;
+    }
   }
 
   useEffect(() => {
@@ -28,12 +35,15 @@ export default function App() {
       const recorder = recorderRef.current;
       if (recorder?.state === "recording") recorder.stop();
       recordingStreamRef.current?.getTracks().forEach((track) => track.stop());
+      if (recordingTimerRef.current) window.clearInterval(recordingTimerRef.current);
     };
   }, []);
 
-  async function startRecording() {
+  async function startRecording(mode) {
     setError("");
     setResult(null);
+    setRecordingMode(mode);
+    setRecordingElapsed(0);
 
     if (!navigator.mediaDevices?.getUserMedia || !window.MediaRecorder) {
       setError("Audio recording is not supported in this browser. Choose an audio file instead.");
@@ -90,6 +100,7 @@ export default function App() {
         releaseRecordingStream();
         if (!mountedRef.current) return;
         setRecording(false);
+        setRecordingElapsed(0);
 
         if (recordingFailedRef.current) return;
         if (!extension || chunks.length === 0) {
@@ -111,6 +122,14 @@ export default function App() {
       setAudio(null);
       setRecording(true);
       setStartingRecording(false);
+      const startedAt = Date.now();
+      recordingTimerRef.current = window.setInterval(() => {
+        const elapsedSeconds = Math.floor((Date.now() - startedAt) / 1000);
+        setRecordingElapsed(elapsedSeconds);
+        if (elapsedSeconds >= 10 * 60) {
+          stopRecording();
+        }
+      }, 1000);
     } catch (recordingError) {
       stream?.getTracks().forEach((track) => track.stop());
       releaseRecordingStream();
@@ -249,33 +268,50 @@ export default function App() {
         <p className="eyebrow">Sprint 3 · Browser recording</p>
         <h1 id="page-title">Quran Recitation Checker</h1>
         <p className="intro">
-          Record one ayah and stop to get feedback, or upload a recitation clip.
-          Possible word differences are tentative ASR comparisons, not confirmed
-          recitation mistakes.
+          Record one ayah or a continuous recitation, then stop to get feedback,
+          or upload a recitation clip. Possible word differences are tentative
+          ASR comparisons, not confirmed recitation mistakes.
         </p>
 
         <form onSubmit={submitAudio}>
           <div className="recording-controls">
             {!recording ? (
-              <button
-                type="button"
-                onClick={startRecording}
-                disabled={busy || startingRecording}
-              >
-                {startingRecording ? "Waiting for microphone…" : "Record recitation"}
-              </button>
+              <>
+                <button
+                  type="button"
+                  onClick={() => startRecording("ayah")}
+                  disabled={busy || startingRecording}
+                >
+                  {startingRecording ? "Waiting for microphone…" : "Record ayah"}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => startRecording("continuous")}
+                  disabled={busy || startingRecording}
+                >
+                  {startingRecording ? "Waiting for microphone…" : "Record continuous recitation"}
+                </button>
+              </>
             ) : (
               <button
                 className="stop-recording"
                 type="button"
                 onClick={stopRecording}
               >
-                Stop and get feedback
+                Stop and analyze
               </button>
             )}
             {recording && (
               <span className="recording-status" role="status">
-                Recording… microphone is active
+                {recordingMode === "continuous"
+                  ? "Continuous recitation"
+                  : "Single ayah"}{" "}
+                recording · {recordingElapsed}s
+              </span>
+            )}
+            {recording && recordingMode === "continuous" && (
+              <span className="recording-status">
+                Recording one continuous clip; feedback is available after stop.
               </span>
             )}
             {startingRecording && (
