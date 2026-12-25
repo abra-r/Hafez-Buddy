@@ -111,6 +111,20 @@ button:disabled {
   text-transform: capitalize;
 }
 
+.speech-group {
+  margin-top: 18px;
+  padding: 14px;
+  border: 1px solid #dce5df;
+  border-radius: 10px;
+  background: white;
+}
+
+.speech-group h3 {
+  margin: 0;
+  color: #35775c;
+  font-size: 0.95rem;
+}
+
 .status {
   color: #245b43;
 }

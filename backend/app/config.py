@@ -15,6 +15,7 @@ class Settings(BaseSettings):
     reject_max_score: float = Field(default=0.40, ge=0, le=1)
     asr_min_log_probability: float = -1.0
     no_speech_max_probability: float = Field(default=0.6, ge=0, le=1)
+    continuous_pause_seconds: float = Field(default=1.5, gt=0)
     cors_origins: list[str] = [
         "http://localhost:5173",
         "http://127.0.0.1:5173",

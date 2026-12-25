@@ -8,10 +8,20 @@ import av
 
 
 @dataclass(frozen=True)
+class TranscriptSegment:
+    start_seconds: float
+    end_seconds: float
+    text: str
+    average_log_probability: float
+    no_speech_probability: float
+
+
+@dataclass(frozen=True)
 class Transcript:
     text: str
     average_log_probability: float
     no_speech_probability: float
+    segments: tuple[TranscriptSegment, ...] = ()
 
 
 class Transcriber(Protocol):
@@ -59,6 +69,7 @@ class WhisperTranscriber:
                 path,
                 language="ar",
                 vad_filter=True,
+                vad_parameters={"min_silence_duration_ms": 500},
             )
             segment_list = list(segments)
             text = " ".join(segment.text.strip() for segment in segment_list).strip()
@@ -75,6 +86,16 @@ class WhisperTranscriber:
                 text=text,
                 average_log_probability=average_log_probability,
                 no_speech_probability=no_speech_probability,
+                segments=tuple(
+                    TranscriptSegment(
+                        start_seconds=segment.start,
+                        end_seconds=segment.end,
+                        text=segment.text.strip(),
+                        average_log_probability=segment.avg_logprob,
+                        no_speech_probability=segment.no_speech_prob,
+                    )
+                    for segment in segment_list
+                ),
             )
         finally:
             if path is not None:

@@ -9,15 +9,19 @@ from app.config import Settings
 from app.models import QuranAyah
 from app.schemas import (
     AyahCandidate,
+    ContinuousRecognitionResponse,
+    ContinuousRecognitionSegment,
     PossibleAddition,
     PossibleOmission,
     PossibleSubstitution,
     RecognitionResponse,
     RecognitionStatus,
 )
-from app.services.asr import Transcript
+from app.services.asr import Transcript, TranscriptSegment
 
 _AlignmentOpcode = tuple[str, int, int, int, int]
+_TimedTranscriptGroup = tuple[float, float, list[str], float, float]
+_MIN_CONTINUOUS_GROUP_WORDS = 4
 
 
 @dataclass(frozen=True)
@@ -307,4 +311,105 @@ def identify_ayah(
         transcript=transcript.text,
         candidate=candidate,
         reason="weak_or_ambiguous_match",
+    )
+
+
+def identify_continuous_recitation(
+    transcript: Transcript,
+    ayahs: Sequence[QuranAyah],
+    settings: Settings,
+) -> ContinuousRecognitionResponse:
+    """Group Whisper speech segments across pauses and match each group independently."""
+    if not transcript.segments:
+        return ContinuousRecognitionResponse(
+            transcript=transcript.text,
+            reason="no_speech_detected",
+        )
+
+    groups: list[_TimedTranscriptGroup] = []
+    current_segments: list[TranscriptSegment] = []
+    group_start = 0.0
+    group_end = 0.0
+
+    for segment in transcript.segments:
+        if not segment.text.strip():
+            continue
+        if segment.start_seconds < 0 or segment.end_seconds < segment.start_seconds:
+            raise ValueError("Whisper returned invalid segment timing.")
+        if (
+            current_segments
+            and segment.start_seconds - group_end >= settings.continuous_pause_seconds
+        ):
+            groups.append(
+                (
+                    group_start,
+                    group_end,
+                    [item.text for item in current_segments],
+                    sum(item.average_log_probability for item in current_segments)
+                    / len(current_segments),
+                    max(item.no_speech_probability for item in current_segments),
+                )
+            )
+            current_segments = []
+
+        if not current_segments:
+            group_start = segment.start_seconds
+        current_segments.append(segment)
+        group_end = segment.end_seconds
+
+    if current_segments:
+        groups.append(
+            (
+                group_start,
+                group_end,
+                [item.text for item in current_segments],
+                sum(item.average_log_probability for item in current_segments)
+                / len(current_segments),
+                max(item.no_speech_probability for item in current_segments),
+            )
+        )
+
+    if not groups:
+        return ContinuousRecognitionResponse(
+            transcript=transcript.text,
+            reason="no_speech_detected",
+        )
+
+    recognition_segments: list[ContinuousRecognitionSegment] = []
+    for (
+        start,
+        end,
+        text_parts,
+        average_log_probability,
+        no_speech_probability,
+    ) in groups:
+        group_text = " ".join(text_parts)
+        if len(normalize_for_comparison(group_text).split()) < _MIN_CONTINUOUS_GROUP_WORDS:
+            recognition = RecognitionResponse(
+                status=RecognitionStatus.UNCERTAIN,
+                transcript=group_text,
+                reason="insufficient_recitation_context",
+            )
+        else:
+            recognition = identify_ayah(
+                Transcript(
+                    text=group_text,
+                    average_log_probability=average_log_probability,
+                    no_speech_probability=no_speech_probability,
+                ),
+                ayahs,
+                settings,
+            )
+        recognition_segments.append(
+            ContinuousRecognitionSegment(
+                start_seconds=start,
+                end_seconds=end,
+                recognition=recognition,
+            )
+        )
+
+    return ContinuousRecognitionResponse(
+        transcript=transcript.text,
+        reason="speech_grouped_by_pause_not_confirmed_ayah_boundaries",
+        segments=recognition_segments,
     )

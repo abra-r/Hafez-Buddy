@@ -115,7 +115,7 @@ export default function App() {
         );
         setAudio(recordedAudio);
         setError("");
-        void recognizeAudio(recordedAudio);
+        void recognizeAudio(recordedAudio, mode === "continuous");
       };
 
       recorder.start();
@@ -222,7 +222,7 @@ export default function App() {
     );
   }
 
-  async function recognizeAudio(audioFile) {
+  async function recognizeAudio(audioFile, continuous = false) {
     if (!audioFile) return;
     setBusy(true);
     setResult(null);
@@ -230,9 +230,11 @@ export default function App() {
 
     const body = new FormData();
     body.append("audio", audioFile);
+    body.append("continuous", String(continuous));
 
     const controller = new AbortController();
-    const timeoutId = window.setTimeout(() => controller.abort(), 5 * 60 * 1000);
+    const timeoutMs = continuous ? 15 * 60 * 1000 : 5 * 60 * 1000;
+    const timeoutId = window.setTimeout(() => controller.abort(), timeoutMs);
 
     try {
       const response = await fetch(`${API_URL}/api/v1/recognitions`, {
@@ -262,15 +264,73 @@ export default function App() {
     await recognizeAudio(audio);
   }
 
+  function formatTime(seconds) {
+    const minutes = Math.floor(seconds / 60);
+    const remainder = Math.floor(seconds % 60);
+    return `${minutes}:${String(remainder).padStart(2, "0")}`;
+  }
+
+  function renderRecognition(feedback) {
+    return (
+      <>
+        <h3>
+          Result:{" "}
+          <span className={`status ${feedback.status}`}>{feedback.status}</span>
+        </h3>
+        <p>{feedback.reason.replaceAll("_", " ")}</p>
+        {feedback.candidate && (
+          <p>
+            Candidate: surah {feedback.candidate.surah_number}, ayah{" "}
+            {feedback.candidate.ayah_number}
+          </p>
+        )}
+        {feedback.candidate && renderCanonicalWords(feedback)}
+        {feedback.status === "matched" &&
+          ((feedback.possible_substitutions?.length ?? 0) > 0 ||
+            (feedback.possible_omissions?.length ?? 0) > 0 ||
+            (feedback.possible_additions?.length ?? 0) > 0) && (
+            <div className="possible-substitutions">
+              <strong>Possible word differences</strong>
+              <p>
+                These are tentative ASR comparisons, not confirmed recitation
+                mistakes.
+              </p>
+              <ul>
+                {(feedback.possible_substitutions ?? []).map((item) => (
+                  <li key={`${item.canonical_word_index}-${item.canonical_word}`}>
+                    {item.canonical_word} → {item.transcript_word}
+                  </li>
+                ))}
+                {(feedback.possible_omissions ?? []).map((item) => (
+                  <li key={`omission-${item.canonical_word_index}`}>
+                    Possible omission: {item.canonical_word}
+                  </li>
+                ))}
+                {(feedback.possible_additions ?? []).map((item) => (
+                  <li key={`addition-${item.transcript_word_index}`}>
+                    Possible extra word: {item.transcript_word}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+        <p className="transcript">
+          <strong>Transcript:</strong> {renderTranscript(feedback)}
+        </p>
+      </>
+    );
+  }
+
   return (
     <main className="shell">
       <section className="panel" aria-labelledby="page-title">
         <p className="eyebrow">Sprint 3 · Browser recording</p>
         <h1 id="page-title">Quran Recitation Checker</h1>
         <p className="intro">
-          Record one ayah or a continuous recitation, then stop to get feedback,
-          or upload a recitation clip. Possible word differences are tentative
-          ASR comparisons, not confirmed recitation mistakes.
+          Record one ayah or a continuous recitation, then stop to see
+          recognition results. Continuous clips are grouped by pauses, which
+          are not assumed to be ayah boundaries. Possible word differences are
+          tentative ASR comparisons, not confirmed recitation mistakes.
         </p>
 
         <form onSubmit={submitAudio}>
@@ -311,7 +371,8 @@ export default function App() {
             )}
             {recording && recordingMode === "continuous" && (
               <span className="recording-status">
-                Recording one continuous clip; feedback is available after stop.
+                After stopping, speech is grouped at pauses; a group is not
+                guaranteed to be one ayah.
               </span>
             )}
             {startingRecording && (
@@ -341,48 +402,34 @@ export default function App() {
         {error && <p className="notice error" role="alert">{error}</p>}
         {result && (
           <section className="result" aria-live="polite">
-            <h2>
-              Result: <span className={`status ${result.status}`}>{result.status}</span>
-            </h2>
-            <p>{result.reason.replaceAll("_", " ")}</p>
-            {result.candidate && (
-              <p>
-                Candidate: surah {result.candidate.surah_number}, ayah{" "}
-                {result.candidate.ayah_number}
-              </p>
+            {Array.isArray(result.segments) ? (
+              <>
+                <h2>Continuous recitation results</h2>
+                <p>
+                  Speech groups are separated by pauses, not confirmed ayah
+                  boundaries. A group may contain part of an ayah or multiple
+                  ayahs.
+                </p>
+                {result.segments.length === 0 ? (
+                  <p>No speech groups were detected.</p>
+                ) : (
+                  result.segments.map((segment, index) => (
+                    <section className="speech-group" key={`${segment.start_seconds}-${index}`}>
+                      <h3>
+                        Speech group {index + 1} ·{" "}
+                        {formatTime(segment.start_seconds)}–{formatTime(segment.end_seconds)}
+                      </h3>
+                      {renderRecognition(segment.recognition)}
+                    </section>
+                  ))
+                )}
+                <p className="transcript">
+                  <strong>Full transcript:</strong> {renderTranscript(result)}
+                </p>
+              </>
+            ) : (
+              renderRecognition(result)
             )}
-            {result.candidate && (
-              renderCanonicalWords(result)
-            )}
-            {result.status === "matched" &&
-              ((result.possible_substitutions?.length ?? 0) > 0 ||
-                (result.possible_omissions?.length ?? 0) > 0 ||
-                (result.possible_additions?.length ?? 0) > 0) && (
-              <div className="possible-substitutions">
-                <strong>Possible word differences</strong>
-                <p>These are tentative ASR comparisons, not confirmed recitation mistakes.</p>
-                <ul>
-                  {(result.possible_substitutions ?? []).map((item) => (
-                    <li key={`${item.canonical_word_index}-${item.canonical_word}`}>
-                      {item.canonical_word} → {item.transcript_word}
-                    </li>
-                  ))}
-                  {(result.possible_omissions ?? []).map((item) => (
-                    <li key={`omission-${item.canonical_word_index}`}>
-                      Possible omission: {item.canonical_word}
-                    </li>
-                  ))}
-                  {(result.possible_additions ?? []).map((item) => (
-                    <li key={`addition-${item.transcript_word_index}`}>
-                      Possible extra word: {item.transcript_word}
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            )}
-            <p className="transcript">
-              <strong>Transcript:</strong> {renderTranscript(result)}
-            </p>
           </section>
         )}
       </section>

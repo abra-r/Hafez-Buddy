@@ -1,7 +1,7 @@
 from pathlib import Path
 import logging
 
-from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
+from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
 from fastapi.concurrency import run_in_threadpool
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
@@ -9,9 +9,9 @@ from sqlalchemy.orm import Session
 from app.config import Settings, get_settings
 from app.database import get_db
 from app.repositories import list_ayahs
-from app.schemas import RecognitionResponse
+from app.schemas import ContinuousRecognitionResponse, RecognitionResponse
 from app.services.asr import InvalidAudioError, Transcriber, WhisperTranscriber
-from app.services.matching import identify_ayah
+from app.services.matching import identify_ayah, identify_continuous_recitation
 
 router = APIRouter()
 logger = logging.getLogger(__name__)
@@ -26,13 +26,17 @@ def get_transcriber(settings: Settings = Depends(get_settings)) -> Transcriber:
     )
 
 
-@router.post("/api/v1/recognitions", response_model=RecognitionResponse)
+@router.post(
+    "/api/v1/recognitions",
+    response_model=RecognitionResponse | ContinuousRecognitionResponse,
+)
 async def recognize_audio(
     audio: UploadFile = File(...),
+    continuous: bool = Form(False),
     session: Session = Depends(get_db),
     settings: Settings = Depends(get_settings),
     transcriber: Transcriber = Depends(get_transcriber),
-) -> RecognitionResponse:
+) -> RecognitionResponse | ContinuousRecognitionResponse:
     suffix = Path(audio.filename or "").suffix.lower()
     if suffix not in SUPPORTED_AUDIO_SUFFIXES:
         raise HTTPException(status_code=415, detail="Unsupported audio file format.")
@@ -63,6 +67,8 @@ async def recognize_audio(
             ),
         ) from error
     try:
+        if continuous:
+            return identify_continuous_recitation(transcript, ayahs, settings)
         return identify_ayah(transcript, ayahs, settings)
     except ValueError as error:
         raise HTTPException(status_code=503, detail=str(error)) from error

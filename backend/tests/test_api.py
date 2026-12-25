@@ -9,7 +9,7 @@ from sqlalchemy.pool import StaticPool
 from app.database import Base, get_db
 from app.main import app
 from app.models import QuranAyah, QuranTextSource
-from app.services.asr import Transcript, WhisperTranscriber
+from app.services.asr import Transcript, TranscriptSegment, WhisperTranscriber
 from app.api import get_transcriber
 
 
@@ -18,6 +18,23 @@ class FakeTranscriber:
         assert audio == b"test audio"
         assert suffix == ".wav"
         return Transcript("اختبار تقني أول", -0.2, 0.01)
+
+
+class FakeContinuousTranscriber:
+    def transcribe(self, audio: bytes, suffix: str) -> Transcript:
+        assert audio == b"test audio"
+        assert suffix == ".wav"
+        first_text = "اختبار تقني أول متين"
+        second_text = "عبارة تجريبية مختلفة تماما"
+        return Transcript(
+            f"{first_text} {second_text}",
+            -0.2,
+            0.01,
+            segments=(
+                TranscriptSegment(0.2, 1.1, first_text, -0.2, 0.01),
+                TranscriptSegment(3.0, 4.2, second_text, -0.3, 0.02),
+            ),
+        )
 
 
 def test_upload_returns_conservative_ayah_match() -> None:
@@ -67,6 +84,48 @@ def test_upload_returns_conservative_ayah_match() -> None:
     assert response.status_code == 200
     assert response.json()["status"] == "matched"
     assert response.json()["candidate"]["text"] == "اختبار تقني أول"
+
+
+def test_continuous_upload_returns_pause_group_recognition(monkeypatch) -> None:
+    def override_db() -> Generator[Session, None, None]:
+        with Session() as session:
+            yield session
+
+    monkeypatch.setattr(
+        "app.api.list_ayahs",
+        lambda _session: [
+            QuranAyah(
+                source_id=1,
+                surah_number=1,
+                ayah_number=1,
+                text="اختبار تقني أول متين",
+            ),
+            QuranAyah(
+                source_id=1,
+                surah_number=2,
+                ayah_number=1,
+                text="عبارة تجريبية مختلفة تماما",
+            ),
+        ],
+    )
+    app.dependency_overrides[get_db] = override_db
+    app.dependency_overrides[get_transcriber] = FakeContinuousTranscriber
+    try:
+        with TestClient(app) as client:
+            response = client.post(
+                "/api/v1/recognitions",
+                data={"continuous": "true"},
+                files={"audio": ("sample.wav", b"test audio", "audio/wav")},
+            )
+    finally:
+        app.dependency_overrides.clear()
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["reason"] == "speech_grouped_by_pause_not_confirmed_ayah_boundaries"
+    assert len(payload["segments"]) == 2
+    assert payload["segments"][0]["recognition"]["candidate"]["surah_number"] == 1
+    assert payload["segments"][1]["recognition"]["candidate"]["surah_number"] == 2
 
 
 def test_upload_rejects_unsupported_file_extension() -> None:

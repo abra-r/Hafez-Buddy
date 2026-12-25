@@ -3,11 +3,12 @@ import pytest
 from app.config import Settings
 from app.models import QuranAyah
 from app.schemas import RecognitionStatus
-from app.services.asr import Transcript
+from app.services.asr import Transcript, TranscriptSegment
 from app.services.matching import (
     find_possible_additions,
     find_possible_omissions,
     find_possible_substitutions,
+    identify_continuous_recitation,
     identify_ayah,
     normalize_for_comparison,
 )
@@ -224,6 +225,89 @@ def test_ambiguous_repeated_word_alignment_does_not_flag_extra_word() -> None:
     )
 
     assert additions == []
+
+
+def test_continuous_recitation_groups_timed_speech_by_long_pauses() -> None:
+    result = identify_continuous_recitation(
+        Transcript(
+            "اختبار تقني أول متين عبارة تجريبية مختلفة تماما",
+            -0.2,
+            0.01,
+            segments=(
+                TranscriptSegment(0.2, 1.1, "اختبار تقني أول متين", -0.2, 0.01),
+                TranscriptSegment(
+                    3.0,
+                    4.2,
+                    "عبارة تجريبية مختلفة تماما",
+                    -0.3,
+                    0.02,
+                ),
+            ),
+        ),
+        [
+            make_ayah(1, 1, "اختبار تقني أول متين"),
+            make_ayah(2, 1, "عبارة تجريبية مختلفة تماما"),
+        ],
+        Settings(),
+    )
+
+    assert result.reason == "speech_grouped_by_pause_not_confirmed_ayah_boundaries"
+    assert len(result.segments) == 2
+    assert [segment.recognition.status for segment in result.segments] == [
+        RecognitionStatus.MATCHED,
+        RecognitionStatus.MATCHED,
+    ]
+    assert result.segments[0].recognition.candidate is not None
+    assert result.segments[0].recognition.candidate.surah_number == 1
+    assert result.segments[1].recognition.candidate is not None
+    assert result.segments[1].recognition.candidate.surah_number == 2
+
+
+def test_continuous_recitation_does_not_split_on_short_pause() -> None:
+    result = identify_continuous_recitation(
+        Transcript(
+            "اختبار تقني أول متين",
+            -0.2,
+            0.01,
+            segments=(
+                TranscriptSegment(0.0, 0.7, "اختبار تقني", -0.2, 0.01),
+                TranscriptSegment(1.0, 1.5, "أول متين", -0.2, 0.01),
+            ),
+        ),
+        [make_ayah(1, 1, "اختبار تقني أول متين")],
+        Settings(),
+    )
+
+    assert len(result.segments) == 1
+    assert result.segments[0].recognition.status is RecognitionStatus.MATCHED
+
+
+def test_short_continuous_group_is_uncertain_even_if_text_matches() -> None:
+    result = identify_continuous_recitation(
+        Transcript(
+            "اختبار تقني أول",
+            -0.2,
+            0.01,
+            segments=(TranscriptSegment(0.0, 0.8, "اختبار تقني أول", -0.2, 0.01),),
+        ),
+        [make_ayah(1, 1, "اختبار تقني أول")],
+        Settings(),
+    )
+
+    assert len(result.segments) == 1
+    assert result.segments[0].recognition.status is RecognitionStatus.UNCERTAIN
+    assert result.segments[0].recognition.reason == "insufficient_recitation_context"
+
+
+def test_continuous_recitation_without_speech_returns_no_groups() -> None:
+    result = identify_continuous_recitation(
+        Transcript("", -10.0, 1.0),
+        [make_ayah(1, 1, "اختبار تقني أول")],
+        Settings(),
+    )
+
+    assert result.segments == []
+    assert result.reason == "no_speech_detected"
 
 
 def test_matched_ayah_returns_possible_internal_additions() -> None:

@@ -42,3 +42,15 @@ class RecognitionResponse(BaseModel):
     possible_substitutions: list[PossibleSubstitution] = Field(default_factory=list)
     possible_omissions: list[PossibleOmission] = Field(default_factory=list)
     possible_additions: list[PossibleAddition] = Field(default_factory=list)
+
+
+class ContinuousRecognitionSegment(BaseModel):
+    start_seconds: float = Field(ge=0)
+    end_seconds: float = Field(ge=0)
+    recognition: RecognitionResponse
+
+
+class ContinuousRecognitionResponse(BaseModel):
+    transcript: str
+    reason: str
+    segments: list[ContinuousRecognitionSegment] = Field(default_factory=list)
