@@ -1,4 +1,4 @@
-import { useState } from "react";
+import React, { useState } from "react";
 
 const API_URL = import.meta.env.VITE_API_URL ?? "http://localhost:8000";
 
@@ -7,6 +7,36 @@ export default function App() {
   const [result, setResult] = useState(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+
+  function renderCanonicalWords(result) {
+    if (result.status !== "matched" || !result.candidate) return null;
+    const substitutions = new Map(
+      (result.possible_substitutions ?? []).map((item) => [
+        item.canonical_word_index,
+        item,
+      ]),
+    );
+    const words = result.candidate.text.trim().split(/\s+/);
+
+    return (
+      <p className="arabic word-review" lang="ar" dir="rtl">
+        {words.map((word, index) => {
+          const substitution = substitutions.get(index);
+          return substitution ? (
+            <mark
+              className="possible-substitution"
+              title={`Possible substitution: “${substitution.transcript_word}”`}
+              key={`${word}-${index}`}
+            >
+              {word}
+            </mark>
+          ) : (
+            <span key={`${word}-${index}`}>{word} </span>
+          );
+        })}
+      </p>
+    );
+  }
 
   async function submitAudio(event) {
     event.preventDefault();
@@ -19,19 +49,28 @@ export default function App() {
     const body = new FormData();
     body.append("audio", audio);
 
+    const controller = new AbortController();
+    const timeoutId = window.setTimeout(() => controller.abort(), 5 * 60 * 1000);
+
     try {
       const response = await fetch(`${API_URL}/api/v1/recognitions`, {
         method: "POST",
         body,
+        signal: controller.signal,
       });
-      const payload = await response.json();
+      const payload = await response.json().catch(() => ({}));
       if (!response.ok) {
         throw new Error(payload.detail ?? "Recognition request failed.");
       }
       setResult(payload);
     } catch (requestError) {
-      setError(requestError.message);
+      if (requestError.name === "AbortError") {
+        setError("Recognition took longer than five minutes. Check that the backend is running and try again.");
+      } else {
+        setError(requestError.message);
+      }
     } finally {
+      window.clearTimeout(timeoutId);
       setBusy(false);
     }
   }
@@ -39,12 +78,12 @@ export default function App() {
   return (
     <main className="shell">
       <section className="panel" aria-labelledby="page-title">
-        <p className="eyebrow">Sprint 1 · Ayah identification</p>
+        <p className="eyebrow">Sprint 2 · Possible substitutions</p>
         <h1 id="page-title">Quran Recitation Checker</h1>
         <p className="intro">
-          Upload one recitation clip to identify a likely ayah. Unclear audio
-          may be marked uncertain; this version does not assess recitation
-          mistakes.
+          Upload one recitation clip to identify a likely ayah and review
+          possible substituted words. These are tentative ASR comparisons,
+          not confirmed recitation mistakes.
         </p>
 
         <form onSubmit={submitAudio}>
@@ -60,7 +99,7 @@ export default function App() {
             }}
           />
           <button type="submit" disabled={!audio || busy}>
-            {busy ? "Checking…" : "Identify ayah"}
+            {busy ? "Checking… This may take several minutes" : "Identify ayah"}
           </button>
         </form>
 
@@ -78,7 +117,20 @@ export default function App() {
               </p>
             )}
             {result.candidate && (
-              <p className="arabic" lang="ar" dir="rtl">{result.candidate.text}</p>
+              renderCanonicalWords(result)
+            )}
+            {result.status === "matched" && (result.possible_substitutions?.length ?? 0) > 0 && (
+              <div className="possible-substitutions">
+                <strong>Possible substitutions</strong>
+                <p>These are tentative ASR comparisons, not confirmed recitation mistakes.</p>
+                <ul>
+                  {result.possible_substitutions.map((item) => (
+                    <li key={`${item.canonical_word_index}-${item.canonical_word}`}>
+                      {item.canonical_word} → {item.transcript_word}
+                    </li>
+                  ))}
+                </ul>
+              </div>
             )}
             <p className="transcript">
               <strong>Transcript:</strong> {result.transcript || "No transcript"}

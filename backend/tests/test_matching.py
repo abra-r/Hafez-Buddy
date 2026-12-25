@@ -4,7 +4,11 @@ from app.config import Settings
 from app.models import QuranAyah
 from app.schemas import RecognitionStatus
 from app.services.asr import Transcript
-from app.services.matching import identify_ayah, normalize_for_comparison
+from app.services.matching import (
+    find_possible_substitutions,
+    identify_ayah,
+    normalize_for_comparison,
+)
 
 
 def make_ayah(surah: int, ayah: int, text: str) -> QuranAyah:
@@ -114,3 +118,37 @@ def test_no_speech_is_rejected() -> None:
 def test_empty_corpus_fails_explicitly() -> None:
     with pytest.raises(ValueError, match="corpus is empty"):
         identify_ayah(Transcript("كلام تجريبي", -0.2, 0.01), [], Settings())
+
+
+def test_possible_substitution_is_found_for_equal_length_replace_block() -> None:
+    substitutions = find_possible_substitutions(
+        "اللفظ الأول اللفظ الثاني",
+        "اللفظ الجديد اللفظ الثاني",
+    )
+
+    assert len(substitutions) == 1
+    assert substitutions[0].canonical_word == "الأول"
+    assert substitutions[0].transcript_word == "الجديد"
+    assert substitutions[0].canonical_word_index == 1
+
+
+def test_matched_ayah_returns_possible_substitutions() -> None:
+    result = identify_ayah(
+        Transcript("اختبار تقني بديل", -0.2, 0.01),
+        [make_ayah(1, 1, "اختبار تقني أول")],
+        Settings(match_min_score=0.7, match_min_margin=0.05),
+    )
+
+    assert result.status is RecognitionStatus.MATCHED
+    assert len(result.possible_substitutions) == 1
+    assert result.possible_substitutions[0].canonical_word == "أول"
+    assert result.possible_substitutions[0].transcript_word == "بديل"
+
+
+def test_unequal_replace_block_is_not_reported_as_substitution() -> None:
+    substitutions = find_possible_substitutions(
+        "كلمات أصلية ثلاثة",
+        "كلمات بديلة",
+    )
+
+    assert substitutions == []

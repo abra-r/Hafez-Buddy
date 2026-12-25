@@ -115,6 +115,27 @@ button:disabled {
   overflow-wrap: anywhere;
 }
 
+.word-review mark.possible-substitution {
+  margin-inline: 0.12em;
+  padding: 0.05em 0.18em;
+  border-radius: 0.25em;
+  color: #7a1919;
+  background: #ffd8d8;
+  text-decoration: underline;
+  text-decoration-thickness: 2px;
+}
+
+.possible-substitutions {
+  border-right: 3px solid #c84a4a;
+  padding: 4px 14px;
+  background: #fff7f7;
+}
+
+.possible-substitutions p {
+  color: #765d5d;
+  font-size: 0.9rem;
+}
+
 @media (max-width: 520px) {
   .shell {
     margin: 20px auto;

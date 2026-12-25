@@ -1,4 +1,5 @@
 from dataclasses import dataclass
+from difflib import SequenceMatcher
 import unicodedata
 from typing import Sequence
 
@@ -6,7 +7,12 @@ from rapidfuzz.fuzz import partial_ratio, ratio
 
 from app.config import Settings
 from app.models import QuranAyah
-from app.schemas import AyahCandidate, RecognitionResponse, RecognitionStatus
+from app.schemas import (
+    AyahCandidate,
+    PossibleSubstitution,
+    RecognitionResponse,
+    RecognitionStatus,
+)
 from app.services.asr import Transcript
 
 
@@ -39,6 +45,60 @@ def normalize_for_comparison(text: str) -> str:
             normalized.append(character)
 
     return " ".join("".join(normalized).split())
+
+
+def find_possible_substitutions(
+    canonical_text: str,
+    transcript_text: str,
+) -> list[PossibleSubstitution]:
+    """Identify replace operations between normalized words as substitutions.
+
+    Unequal-length replacement blocks are left for future missing/extra-word
+    analysis rather than being reported as confirmed substitutions.
+    """
+    canonical_display_words = canonical_text.strip().split()
+    transcript_display_words = transcript_text.strip().split()
+    canonical_words = [
+        normalize_for_comparison(word) for word in canonical_display_words
+    ]
+    transcript_words = [
+        normalize_for_comparison(word) for word in transcript_display_words
+    ]
+    matcher = SequenceMatcher(
+        a=canonical_words,
+        b=transcript_words,
+        autojunk=False,
+    )
+
+    substitutions: list[PossibleSubstitution] = []
+    for (
+        tag,
+        canonical_start,
+        canonical_end,
+        transcript_start,
+        transcript_end,
+    ) in matcher.get_opcodes():
+        if tag != "replace":
+            continue
+        if canonical_end - canonical_start != transcript_end - transcript_start:
+            continue
+        for offset, (canonical_word, transcript_word) in enumerate(
+            zip(
+                canonical_words[canonical_start:canonical_end],
+                transcript_words[transcript_start:transcript_end],
+            )
+        ):
+            if canonical_word != transcript_word:
+                substitutions.append(
+                    PossibleSubstitution(
+                        canonical_word=canonical_display_words[canonical_start + offset],
+                        transcript_word=transcript_display_words[
+                            transcript_start + offset
+                        ],
+                        canonical_word_index=canonical_start + offset,
+                    )
+                )
+    return substitutions
 
 
 def identify_ayah(
@@ -101,11 +161,16 @@ def identify_ayah(
     )
 
     if best.score >= settings.match_min_score and margin >= settings.match_min_margin:
+        possible_substitutions = find_possible_substitutions(
+            best.ayah.text,
+            transcript.text,
+        )
         return RecognitionResponse(
             status=RecognitionStatus.MATCHED,
             transcript=transcript.text,
             candidate=candidate,
             reason="strong_unique_text_match",
+            possible_substitutions=possible_substitutions,
         )
     if best.score < settings.reject_max_score:
         if transcript_word_count < 4:

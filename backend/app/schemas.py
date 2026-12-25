@@ -16,6 +16,12 @@ class AyahCandidate(BaseModel):
     similarity_score: float = Field(ge=0, le=1)
 
 
+class PossibleSubstitution(BaseModel):
+    canonical_word: str
+    transcript_word: str
+    canonical_word_index: int = Field(ge=0)
+
+
 class RecognitionResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
@@ -23,3 +29,4 @@ class RecognitionResponse(BaseModel):
     transcript: str
     candidate: AyahCandidate | None = None
     reason: str
+    possible_substitutions: list[PossibleSubstitution] = Field(default_factory=list)

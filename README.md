@@ -1,10 +1,10 @@
 # Quran Recitation Checker
 
-Sprint 1 provides an audio upload flow that transcribes Arabic speech with
-Whisper and returns a conservative ayah candidate, an uncertain result, or a
-rejection. Longer partial phrases can be considered, but short fragments do
-not provide enough context for a confident match. It does not identify
-recitation mistakes, record from the browser, or support continuous recitation.
+The current app uploads one audio clip, transcribes Arabic speech with Whisper,
+and returns a conservative ayah candidate, an uncertain result, or a rejection.
+For a matched ayah it can show possible substituted words; these are tentative
+ASR comparisons, not confirmed recitation mistakes. It does not identify
+missing or extra words, record from the browser, or support continuous recitation.
 
 ## Backend
 
@@ -14,9 +14,14 @@ Use Python 3.11 or newer and PostgreSQL. From `backend`:
 py -m venv .venv
 .\.venv\Scripts\Activate.ps1
 pip install -e ".[test]"
-$env:DATABASE_URL = "postgresql+psycopg://postgres:postgres@localhost:5432/quran_checker"
+$env:DATABASE_URL = "postgresql+psycopg://postgres:YOUR_PASSWORD@localhost:5432/quran_checker"
 uvicorn app.main:app --reload
 ```
+
+Replace `YOUR_PASSWORD` with the password for your local PostgreSQL user and
+ensure the `quran_checker` database exists. The health endpoint can respond
+even when the database is unreachable; recognition needs both a working
+database connection and the Quran text corpus imported below.
 
 The first recognition request downloads the configured Whisper model. Set
 `WHISPER_MODEL`, `WHISPER_DEVICE`, and `WHISPER_COMPUTE_TYPE` to adjust the

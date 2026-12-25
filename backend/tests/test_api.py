@@ -2,6 +2,7 @@ from collections.abc import Generator
 
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine
+from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session, sessionmaker
 from sqlalchemy.pool import StaticPool
 
@@ -95,3 +96,29 @@ def test_upload_rejects_corrupt_audio_before_loading_model() -> None:
 
     assert response.status_code == 422
     assert response.json()["detail"] == "The uploaded file is not valid audio."
+
+
+def test_database_failure_returns_actionable_error_with_cors(monkeypatch) -> None:
+    def override_db() -> Generator[Session, None, None]:
+        with Session() as session:
+            yield session
+
+    def fail_list_ayahs(_session: Session) -> list[QuranAyah]:
+        raise OperationalError("SELECT", {}, Exception("database unavailable"))
+
+    monkeypatch.setattr("app.api.list_ayahs", fail_list_ayahs)
+    app.dependency_overrides[get_db] = override_db
+    app.dependency_overrides[get_transcriber] = FakeTranscriber
+    try:
+        with TestClient(app) as client:
+            response = client.post(
+                "/api/v1/recognitions",
+                headers={"Origin": "http://localhost:5173"},
+                files={"audio": ("sample.wav", b"test audio", "audio/wav")},
+            )
+    finally:
+        app.dependency_overrides.clear()
+
+    assert response.status_code == 503
+    assert "import the verified Quran text corpus" in response.json()["detail"]
+    assert response.headers["access-control-allow-origin"] == "http://localhost:5173"

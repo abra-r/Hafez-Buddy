@@ -1,7 +1,9 @@
 from pathlib import Path
+import logging
 
 from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
 from fastapi.concurrency import run_in_threadpool
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from app.config import Settings, get_settings
@@ -12,6 +14,7 @@ from app.services.asr import InvalidAudioError, Transcriber, WhisperTranscriber
 from app.services.matching import identify_ayah
 
 router = APIRouter()
+logger = logging.getLogger(__name__)
 SUPPORTED_AUDIO_SUFFIXES = {".wav", ".mp3", ".m4a", ".flac", ".ogg", ".webm"}
 
 
@@ -47,6 +50,19 @@ async def recognize_audio(
     except InvalidAudioError as error:
         raise HTTPException(status_code=422, detail=str(error)) from error
     try:
-        return identify_ayah(transcript, list_ayahs(session), settings)
+        ayahs = list_ayahs(session)
+    except ValueError as error:
+        raise HTTPException(status_code=503, detail=str(error)) from error
+    except SQLAlchemyError as error:
+        logger.exception("Could not load Quran text for recognition.")
+        raise HTTPException(
+            status_code=503,
+            detail=(
+                "The Quran text database is unavailable. Check DATABASE_URL "
+                "and import the verified Quran text corpus."
+            ),
+        ) from error
+    try:
+        return identify_ayah(transcript, ayahs, settings)
     except ValueError as error:
         raise HTTPException(status_code=503, detail=str(error)) from error
