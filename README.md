@@ -5,8 +5,8 @@ and returns a conservative ayah candidate, an uncertain result, or a rejection.
 For a matched ayah it can show possible substituted words, internal omissions,
 and internal extra words; these are tentative ASR comparisons, not confirmed
 recitation mistakes. Edge differences are not flagged because the recording
-may be partial. It does not record from the browser or support continuous
-recitation.
+may be partial. Users can record a clip in a supported browser or upload an
+audio file; continuous recitation is not supported.
 
 ## Backend
 
@@ -61,6 +61,8 @@ npm run dev
 ```
 
 Set `VITE_API_URL` if the backend is not at `http://localhost:8000`.
+Browser recording requires microphone permission and a secure context
+(`localhost` or HTTPS). If recording is unavailable, choose an audio file.
 
 ## Tests
 

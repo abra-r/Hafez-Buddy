@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 
 const API_URL = import.meta.env.VITE_API_URL ?? "http://localhost:8000";
 
@@ -7,6 +7,127 @@ export default function App() {
   const [result, setResult] = useState(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [recording, setRecording] = useState(false);
+  const [startingRecording, setStartingRecording] = useState(false);
+  const recorderRef = useRef(null);
+  const recordingStreamRef = useRef(null);
+  const recordingChunksRef = useRef([]);
+  const recordingFailedRef = useRef(false);
+  const mountedRef = useRef(true);
+
+  function releaseRecordingStream() {
+    recordingStreamRef.current?.getTracks().forEach((track) => track.stop());
+    recordingStreamRef.current = null;
+    recorderRef.current = null;
+  }
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      const recorder = recorderRef.current;
+      if (recorder?.state === "recording") recorder.stop();
+      recordingStreamRef.current?.getTracks().forEach((track) => track.stop());
+    };
+  }, []);
+
+  async function startRecording() {
+    setError("");
+    setResult(null);
+
+    if (!navigator.mediaDevices?.getUserMedia || !window.MediaRecorder) {
+      setError("Audio recording is not supported in this browser. Choose an audio file instead.");
+      return;
+    }
+
+    setStartingRecording(true);
+    let stream;
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      if (!mountedRef.current) {
+        stream.getTracks().forEach((track) => track.stop());
+        return;
+      }
+
+      const mimeType =
+        typeof MediaRecorder.isTypeSupported === "function"
+          ? [
+              "audio/webm;codecs=opus",
+              "audio/mp4",
+              "audio/ogg;codecs=opus",
+            ].find((type) => MediaRecorder.isTypeSupported(type))
+          : undefined;
+      const recorder = new MediaRecorder(
+        stream,
+        mimeType ? { mimeType } : undefined,
+      );
+      recordingStreamRef.current = stream;
+      recorderRef.current = recorder;
+      recordingChunksRef.current = [];
+      recordingFailedRef.current = false;
+
+      recorder.ondataavailable = (event) => {
+        if (event.data.size > 0) recordingChunksRef.current.push(event.data);
+      };
+      recorder.onerror = () => {
+        recordingFailedRef.current = true;
+        if (mountedRef.current) {
+          setError("The browser could not record audio. Please try again or choose a file.");
+        }
+        if (recorder.state === "recording") recorder.stop();
+      };
+      recorder.onstop = () => {
+        const chunks = recordingChunksRef.current;
+        const recordedType = recorder.mimeType || chunks[0]?.type || "";
+        const extension = recordedType.startsWith("audio/webm")
+          ? "webm"
+          : recordedType.startsWith("audio/mp4")
+            ? "m4a"
+            : recordedType.startsWith("audio/ogg")
+              ? "ogg"
+              : null;
+
+        releaseRecordingStream();
+        if (!mountedRef.current) return;
+        setRecording(false);
+
+        if (recordingFailedRef.current) return;
+        if (!extension || chunks.length === 0) {
+          setError("No compatible audio was recorded. Try again or choose an audio file.");
+          return;
+        }
+
+        setAudio(
+          new File(chunks, `recitation.${extension}`, { type: recordedType }),
+        );
+        setError("");
+      };
+
+      recorder.start();
+      setAudio(null);
+      setRecording(true);
+      setStartingRecording(false);
+    } catch (recordingError) {
+      stream?.getTracks().forEach((track) => track.stop());
+      releaseRecordingStream();
+      const message =
+        recordingError.name === "NotAllowedError" ||
+        recordingError.name === "SecurityError"
+          ? "Microphone access was denied. Allow microphone access in your browser and try again."
+          : recordingError.name === "NotFoundError"
+            ? "No microphone was found on this device."
+            : recordingError.message || "Could not start recording.";
+      setError(message);
+      setRecording(false);
+      setStartingRecording(false);
+    }
+  }
+
+  function stopRecording() {
+    if (recorderRef.current?.state === "recording") {
+      recorderRef.current.stop();
+    }
+  }
 
   function renderCanonicalWords(result) {
     if (result.status !== "matched" || !result.candidate) return null;
@@ -118,29 +239,60 @@ export default function App() {
   return (
     <main className="shell">
       <section className="panel" aria-labelledby="page-title">
-        <p className="eyebrow">Sprint 2 · Word review</p>
+        <p className="eyebrow">Sprint 3 · Browser recording</p>
         <h1 id="page-title">Quran Recitation Checker</h1>
         <p className="intro">
-          Upload one recitation clip to identify a likely ayah and review
-          possible substituted or omitted words. These are tentative ASR
-          comparisons, not confirmed recitation mistakes.
+          Record or upload one recitation clip to identify a likely ayah and
+          review possible word differences. These are tentative ASR comparisons,
+          not confirmed recitation mistakes.
         </p>
 
         <form onSubmit={submitAudio}>
+          <div className="recording-controls">
+            {!recording ? (
+              <button
+                type="button"
+                onClick={startRecording}
+                disabled={busy || startingRecording}
+              >
+                {startingRecording ? "Waiting for microphone…" : "Record recitation"}
+              </button>
+            ) : (
+              <button
+                className="stop-recording"
+                type="button"
+                onClick={stopRecording}
+              >
+                Stop recording
+              </button>
+            )}
+            {recording && (
+              <span className="recording-status" role="status">
+                Recording… microphone is active
+              </span>
+            )}
+            {startingRecording && (
+              <span className="recording-status" role="status">
+                Allow microphone access if your browser asks.
+              </span>
+            )}
+          </div>
           <label htmlFor="audio">Audio recording</label>
           <input
             id="audio"
             type="file"
             accept=".wav,.mp3,.m4a,.flac,.ogg,.webm,audio/*"
+            disabled={recording || busy}
             onChange={(event) => {
               setAudio(event.target.files?.[0] ?? null);
               setResult(null);
               setError("");
             }}
           />
-          <button type="submit" disabled={!audio || busy}>
+          <button type="submit" disabled={!audio || busy || recording}>
             {busy ? "Checking… This may take several minutes" : "Identify ayah"}
           </button>
+          {audio && <span className="selected-audio">{audio.name}</span>}
         </form>
 
         {error && <p className="notice error" role="alert">{error}</p>}

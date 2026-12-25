@@ -51,6 +51,24 @@ form {
   margin-top: 32px;
 }
 
+.recording-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+}
+
+.stop-recording {
+  background: #9f2929;
+}
+
+.recording-status,
+.selected-audio {
+  color: #59665f;
+  font-size: 0.9rem;
+  overflow-wrap: anywhere;
+}
+
 label {
   font-weight: 650;
 }
