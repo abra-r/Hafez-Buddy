@@ -33,6 +33,11 @@ ensure the `quran_checker` database exists. The health endpoint can respond
 even when the database is unreachable; recognition needs both a working
 database connection and the Quran text corpus imported below.
 
+Use `GET /health` for readiness checks. It returns HTTP 503 when PostgreSQL is
+unavailable or the Quran corpus is empty, and includes the loaded ayah count
+when ready. Recognition rejects uploads beyond `MAX_AUDIO_SECONDS` (600 seconds
+by default) and `MAX_AUDIO_BYTES` (25 MiB by default).
+
 The first recognition request downloads the configured Whisper model. Set
 `WHISPER_MODEL`, `WHISPER_DEVICE`, and `WHISPER_COMPUTE_TYPE` to adjust the
 baseline for the available hardware. The current similarity and ASR-quality

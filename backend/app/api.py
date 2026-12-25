@@ -10,7 +10,12 @@ from app.config import Settings, get_settings
 from app.database import get_db
 from app.repositories import list_ayahs
 from app.schemas import ContinuousRecognitionResponse, RecognitionResponse
-from app.services.asr import InvalidAudioError, Transcriber, WhisperTranscriber
+from app.services.asr import (
+    AudioTooLongError,
+    InvalidAudioError,
+    Transcriber,
+    WhisperTranscriber,
+)
 from app.services.matching import identify_ayah, identify_continuous_recitation
 
 router = APIRouter()
@@ -23,6 +28,7 @@ def get_transcriber(settings: Settings = Depends(get_settings)) -> Transcriber:
         model_size=settings.whisper_model,
         device=settings.whisper_device,
         compute_type=settings.whisper_compute_type,
+        max_audio_seconds=settings.max_audio_seconds,
     )
 
 
@@ -53,6 +59,8 @@ async def recognize_audio(
         )
     except InvalidAudioError as error:
         raise HTTPException(status_code=422, detail=str(error)) from error
+    except AudioTooLongError as error:
+        raise HTTPException(status_code=413, detail=str(error)) from error
     try:
         ayahs = list_ayahs(session)
     except ValueError as error:

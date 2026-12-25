@@ -249,7 +249,11 @@ export default function App() {
       setResult(payload);
     } catch (requestError) {
       if (requestError.name === "AbortError") {
-        setError("Recognition took longer than five minutes. Check that the backend is running and try again.");
+        setError(
+          continuous
+            ? "Continuous recognition took longer than fifteen minutes. Try a shorter recording."
+            : "Recognition took longer than five minutes. Check that the backend is running and try again.",
+        );
       } else {
         setError(requestError.message);
       }

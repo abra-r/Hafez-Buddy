@@ -9,7 +9,13 @@ from sqlalchemy.pool import StaticPool
 from app.database import Base, get_db
 from app.main import app
 from app.models import QuranAyah, QuranTextSource
-from app.services.asr import Transcript, TranscriptSegment, WhisperTranscriber
+from app.services.asr import (
+    AudioTooLongError,
+    Transcript,
+    TranscriptSegment,
+    WhisperTranscriber,
+    validate_audio_container,
+)
 from app.api import get_transcriber
 
 
@@ -181,3 +187,125 @@ def test_database_failure_returns_actionable_error_with_cors(monkeypatch) -> Non
     assert response.status_code == 503
     assert "import the verified Quran text corpus" in response.json()["detail"]
     assert response.headers["access-control-allow-origin"] == "http://localhost:5173"
+
+
+def test_health_reports_loaded_corpus() -> None:
+    test_engine = create_engine(
+        "sqlite://",
+        connect_args={"check_same_thread": False},
+        poolclass=StaticPool,
+    )
+    Base.metadata.create_all(test_engine)
+    test_session_factory = sessionmaker(bind=test_engine, expire_on_commit=False)
+
+    def override_db() -> Generator[Session, None, None]:
+        with test_session_factory() as session:
+            yield session
+
+    with test_session_factory.begin() as session:
+        source = QuranTextSource(
+            source_name="synthetic test source",
+            version="test",
+            license="test",
+            attribution="test",
+        )
+        session.add(source)
+        session.flush()
+        session.add(
+            QuranAyah(
+                source_id=source.id,
+                surah_number=1,
+                ayah_number=1,
+                text="عبارة اختبار",
+            )
+        )
+
+    app.dependency_overrides[get_db] = override_db
+    try:
+        with TestClient(app) as client:
+            response = client.get("/health")
+    finally:
+        app.dependency_overrides.clear()
+        Base.metadata.drop_all(test_engine)
+        test_engine.dispose()
+
+    assert response.status_code == 200
+    assert response.json() == {"status": "ok", "quran_ayah_count": 1}
+    assert response.headers["x-request-id"]
+    assert float(response.headers["x-process-time-ms"]) >= 0
+
+
+def test_health_preserves_supplied_request_id() -> None:
+    test_engine = create_engine(
+        "sqlite://",
+        connect_args={"check_same_thread": False},
+        poolclass=StaticPool,
+    )
+    Base.metadata.create_all(test_engine)
+    test_session_factory = sessionmaker(bind=test_engine, expire_on_commit=False)
+
+    def override_db() -> Generator[Session, None, None]:
+        with test_session_factory() as session:
+            yield session
+
+    app.dependency_overrides[get_db] = override_db
+    try:
+        with TestClient(app) as client:
+            response = client.get(
+                "/health",
+                headers={"X-Request-ID": "test-request-123"},
+            )
+    finally:
+        app.dependency_overrides.clear()
+        Base.metadata.drop_all(test_engine)
+        test_engine.dispose()
+
+    assert response.status_code == 503
+    assert response.headers["x-request-id"] == "test-request-123"
+
+
+def test_health_fails_when_corpus_is_empty() -> None:
+    test_engine = create_engine(
+        "sqlite://",
+        connect_args={"check_same_thread": False},
+        poolclass=StaticPool,
+    )
+    Base.metadata.create_all(test_engine)
+    test_session_factory = sessionmaker(bind=test_engine, expire_on_commit=False)
+
+    def override_db() -> Generator[Session, None, None]:
+        with test_session_factory() as session:
+            yield session
+
+    app.dependency_overrides[get_db] = override_db
+    try:
+        with TestClient(app) as client:
+            response = client.get("/health")
+    finally:
+        app.dependency_overrides.clear()
+        Base.metadata.drop_all(test_engine)
+        test_engine.dispose()
+
+    assert response.status_code == 503
+    assert response.json()["detail"] == "Quran text corpus is empty."
+
+
+def test_audio_duration_limit_is_enforced(monkeypatch) -> None:
+    class FakeContainer:
+        duration = 2_000_000
+        streams = type("Streams", (), {"audio": [object()]})()
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_args):
+            return False
+
+    monkeypatch.setattr("app.services.asr.av.open", lambda _source: FakeContainer())
+
+    try:
+        validate_audio_container(b"two-second-audio", max_audio_seconds=1.0)
+    except AudioTooLongError as error:
+        assert "exceeds the 1 second limit" in str(error)
+    else:
+        raise AssertionError("The duration limit did not reject the audio.")

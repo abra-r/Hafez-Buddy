@@ -10,6 +10,7 @@ class Settings(BaseSettings):
     whisper_device: str = "cpu"
     whisper_compute_type: str = "int8"
     max_audio_bytes: int = Field(default=25 * 1024 * 1024, gt=0)
+    max_audio_seconds: float = Field(default=10 * 60, gt=0)
     match_min_score: float = Field(default=0.92, ge=0, le=1)
     match_min_margin: float = Field(default=0.08, ge=0, le=1)
     reject_max_score: float = Field(default=0.40, ge=0, le=1)
