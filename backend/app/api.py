@@ -1,0 +1,52 @@
+from pathlib import Path
+
+from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
+from fastapi.concurrency import run_in_threadpool
+from sqlalchemy.orm import Session
+
+from app.config import Settings, get_settings
+from app.database import get_db
+from app.repositories import list_ayahs
+from app.schemas import RecognitionResponse
+from app.services.asr import InvalidAudioError, Transcriber, WhisperTranscriber
+from app.services.matching import identify_ayah
+
+router = APIRouter()
+SUPPORTED_AUDIO_SUFFIXES = {".wav", ".mp3", ".m4a", ".flac", ".ogg", ".webm"}
+
+
+def get_transcriber(settings: Settings = Depends(get_settings)) -> Transcriber:
+    return WhisperTranscriber(
+        model_size=settings.whisper_model,
+        device=settings.whisper_device,
+        compute_type=settings.whisper_compute_type,
+    )
+
+
+@router.post("/api/v1/recognitions", response_model=RecognitionResponse)
+async def recognize_audio(
+    audio: UploadFile = File(...),
+    session: Session = Depends(get_db),
+    settings: Settings = Depends(get_settings),
+    transcriber: Transcriber = Depends(get_transcriber),
+) -> RecognitionResponse:
+    suffix = Path(audio.filename or "").suffix.lower()
+    if suffix not in SUPPORTED_AUDIO_SUFFIXES:
+        raise HTTPException(status_code=415, detail="Unsupported audio file format.")
+
+    audio_bytes = await audio.read(settings.max_audio_bytes + 1)
+    if not audio_bytes:
+        raise HTTPException(status_code=400, detail="The uploaded audio file is empty.")
+    if len(audio_bytes) > settings.max_audio_bytes:
+        raise HTTPException(status_code=413, detail="The uploaded audio file is too large.")
+
+    try:
+        transcript = await run_in_threadpool(
+            transcriber.transcribe, audio_bytes, suffix
+        )
+    except InvalidAudioError as error:
+        raise HTTPException(status_code=422, detail=str(error)) from error
+    try:
+        return identify_ayah(transcript, list_ayahs(session), settings)
+    except ValueError as error:
+        raise HTTPException(status_code=503, detail=str(error)) from error

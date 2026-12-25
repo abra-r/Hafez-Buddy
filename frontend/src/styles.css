@@ -1,0 +1,122 @@
+:root {
+  font-family: system-ui, sans-serif;
+  color: #17231e;
+  background: #f3f6f3;
+  font-synthesis: none;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  min-width: 320px;
+}
+
+.shell {
+  width: min(100% - 32px, 720px);
+  margin: 64px auto;
+}
+
+.panel {
+  padding: clamp(24px, 5vw, 48px);
+  border: 1px solid #dce5df;
+  border-radius: 20px;
+  background: white;
+  box-shadow: 0 16px 48px #18332612;
+}
+
+.eyebrow {
+  color: #35775c;
+  font-size: 0.8rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+h1 {
+  margin: 8px 0;
+  font-size: clamp(2rem, 7vw, 3rem);
+}
+
+.intro {
+  color: #59665f;
+  line-height: 1.6;
+}
+
+form {
+  display: grid;
+  gap: 14px;
+  margin-top: 32px;
+}
+
+label {
+  font-weight: 650;
+}
+
+input[type="file"] {
+  width: 100%;
+  padding: 14px;
+  border: 1px solid #cbd7cf;
+  border-radius: 10px;
+}
+
+button {
+  justify-self: start;
+  padding: 12px 20px;
+  border: 0;
+  border-radius: 10px;
+  color: white;
+  background: #216548;
+  font: inherit;
+  font-weight: 650;
+  cursor: pointer;
+}
+
+button:disabled {
+  cursor: not-allowed;
+  opacity: 0.55;
+}
+
+.result,
+.notice {
+  margin-top: 28px;
+  padding: 18px;
+  border-radius: 12px;
+  background: #f3f6f3;
+}
+
+.result h2 {
+  margin-top: 0;
+  font-size: 1.1rem;
+  text-transform: capitalize;
+}
+
+.status {
+  color: #245b43;
+}
+
+.status.uncertain {
+  color: #885c00;
+}
+
+.status.rejected,
+.error {
+  color: #9f2929;
+}
+
+.arabic {
+  font-size: 1.5rem;
+  line-height: 1.9;
+}
+
+.transcript {
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 520px) {
+  .shell {
+    margin: 20px auto;
+  }
+}
