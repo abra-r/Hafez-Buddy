@@ -95,3 +95,25 @@ The matching tests use synthetic text and do not embed Quranic verses.
 Recognition confidence must be evaluated using consented, independently
 labeled recordings before adjusting thresholds or presenting matches as
 reliable.
+
+### Recognition evaluation
+
+Create a CSV manifest outside the repository or in a protected local location:
+
+```csv
+recording_id,path,category,surah_number,ayah_number
+clip-1,recordings/clip-1.wav,quranic,1,1
+negative-1,recordings/noise.wav,negative,
+```
+
+Run the evaluator from `backend`:
+
+```powershell
+& ".\.venv\Scripts\python.exe" scripts\evaluate_recognition.py .\manifest.csv `
+  --json-output .\evaluation-results.json
+```
+
+Set `DATABASE_URL` and Whisper settings in the same terminal. The evaluator
+reports exact matched ayahs, false confident matches, and status counts. It
+does not tune thresholds or claim accuracy without a consented, labeled,
+representative evaluation set.
