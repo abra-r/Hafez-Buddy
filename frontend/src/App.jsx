@@ -48,6 +48,36 @@ export default function App() {
     );
   }
 
+  function renderTranscript(result) {
+    const additions = new Map(
+      (result.possible_additions ?? []).map((item) => [
+        item.transcript_word_index,
+        item,
+      ]),
+    );
+    const words = result.transcript.trim().split(/\s+/);
+    if (!result.transcript.trim()) return "No transcript";
+
+    return (
+      <span lang="ar" dir="auto">
+        {words.map((word, index) => {
+          const addition = additions.get(index);
+          return addition ? (
+            <mark
+              className="possible-addition"
+              title="Possible extra word in the ASR transcript"
+              key={`${word}-${index}`}
+            >
+              {word}{" "}
+            </mark>
+          ) : (
+            <span key={`${word}-${index}`}>{word} </span>
+          );
+        })}
+      </span>
+    );
+  }
+
   async function submitAudio(event) {
     event.preventDefault();
     if (!audio) return;
@@ -131,7 +161,8 @@ export default function App() {
             )}
             {result.status === "matched" &&
               ((result.possible_substitutions?.length ?? 0) > 0 ||
-                (result.possible_omissions?.length ?? 0) > 0) && (
+                (result.possible_omissions?.length ?? 0) > 0 ||
+                (result.possible_additions?.length ?? 0) > 0) && (
               <div className="possible-substitutions">
                 <strong>Possible word differences</strong>
                 <p>These are tentative ASR comparisons, not confirmed recitation mistakes.</p>
@@ -146,11 +177,16 @@ export default function App() {
                       Possible omission: {item.canonical_word}
                     </li>
                   ))}
+                  {(result.possible_additions ?? []).map((item) => (
+                    <li key={`addition-${item.transcript_word_index}`}>
+                      Possible extra word: {item.transcript_word}
+                    </li>
+                  ))}
                 </ul>
               </div>
             )}
             <p className="transcript">
-              <strong>Transcript:</strong> {result.transcript || "No transcript"}
+              <strong>Transcript:</strong> {renderTranscript(result)}
             </p>
           </section>
         )}

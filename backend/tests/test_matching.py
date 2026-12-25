@@ -5,6 +5,7 @@ from app.models import QuranAyah
 from app.schemas import RecognitionStatus
 from app.services.asr import Transcript
 from app.services.matching import (
+    find_possible_additions,
     find_possible_omissions,
     find_possible_substitutions,
     identify_ayah,
@@ -194,3 +195,44 @@ def test_ambiguous_repeated_word_alignment_does_not_flag_omissions() -> None:
     )
 
     assert omissions == []
+
+
+def test_internal_extra_word_is_reported_with_transcript_index() -> None:
+    additions = find_possible_additions(
+        "واحد اثنان أربعة",
+        "واحد ثلاثة اثنان أربعة",
+    )
+
+    assert len(additions) == 1
+    assert additions[0].transcript_word == "ثلاثة"
+    assert additions[0].transcript_word_index == 1
+
+
+def test_extra_word_at_clip_edge_is_not_reported() -> None:
+    additions = find_possible_additions(
+        "واحد اثنان",
+        "تمهيد واحد اثنان",
+    )
+
+    assert additions == []
+
+
+def test_ambiguous_repeated_word_alignment_does_not_flag_extra_word() -> None:
+    additions = find_possible_additions(
+        "واحد اثنان ثلاثة",
+        "واحد اثنان واحد ثلاثة",
+    )
+
+    assert additions == []
+
+
+def test_matched_ayah_returns_possible_internal_additions() -> None:
+    result = identify_ayah(
+        Transcript("واحد ثلاثة اثنان أربعة", -0.2, 0.01),
+        [make_ayah(1, 1, "واحد اثنان أربعة")],
+        Settings(match_min_score=0.7, match_min_margin=0.05),
+    )
+
+    assert result.status is RecognitionStatus.MATCHED
+    assert len(result.possible_additions) == 1
+    assert result.possible_additions[0].transcript_word == "ثلاثة"

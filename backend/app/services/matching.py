@@ -9,6 +9,7 @@ from app.config import Settings
 from app.models import QuranAyah
 from app.schemas import (
     AyahCandidate,
+    PossibleAddition,
     PossibleOmission,
     PossibleSubstitution,
     RecognitionResponse,
@@ -161,6 +162,53 @@ def find_possible_omissions(
     return omissions
 
 
+def find_possible_additions(
+    canonical_text: str,
+    transcript_text: str,
+) -> list[PossibleAddition]:
+    """Flag unique transcript words inserted between matching canonical words."""
+    canonical_words, transcript_display_words, opcodes = _align_words(
+        canonical_text,
+        transcript_text,
+    )
+    normalized_canonical = [
+        normalize_for_comparison(word) for word in canonical_words
+    ]
+    normalized_transcript = [
+        normalize_for_comparison(word) for word in transcript_display_words
+    ]
+    additions: list[PossibleAddition] = []
+
+    for opcode_index, (
+        tag,
+        _,
+        _,
+        transcript_start,
+        transcript_end,
+    ) in enumerate(opcodes):
+        if tag != "insert" or opcode_index == 0 or opcode_index == len(opcodes) - 1:
+            continue
+        if opcodes[opcode_index - 1][0] != "equal":
+            continue
+        if opcodes[opcode_index + 1][0] != "equal":
+            continue
+        inserted_words = normalized_transcript[transcript_start:transcript_end]
+        if any(
+            normalized_transcript.count(word) != 1
+            or normalized_canonical.count(word) != 0
+            for word in inserted_words
+        ):
+            continue
+        additions.extend(
+            PossibleAddition(
+                transcript_word=transcript_display_words[word_index],
+                transcript_word_index=word_index,
+            )
+            for word_index in range(transcript_start, transcript_end)
+        )
+    return additions
+
+
 def identify_ayah(
     transcript: Transcript,
     ayahs: Sequence[QuranAyah],
@@ -229,6 +277,10 @@ def identify_ayah(
             best.ayah.text,
             transcript.text,
         )
+        possible_additions = find_possible_additions(
+            best.ayah.text,
+            transcript.text,
+        )
         return RecognitionResponse(
             status=RecognitionStatus.MATCHED,
             transcript=transcript.text,
@@ -236,6 +288,7 @@ def identify_ayah(
             reason="strong_unique_text_match",
             possible_substitutions=possible_substitutions,
             possible_omissions=possible_omissions,
+            possible_additions=possible_additions,
         )
     if best.score < settings.reject_max_score:
         if transcript_word_count < 4:

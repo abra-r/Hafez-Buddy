@@ -116,7 +116,8 @@ button:disabled {
 }
 
 .word-review mark.possible-substitution,
-.word-review mark.possible-omission {
+.word-review mark.possible-omission,
+.transcript mark.possible-addition {
   margin-inline: 0.12em;
   padding: 0.05em 0.18em;
   border-radius: 0.25em;
@@ -128,6 +129,10 @@ button:disabled {
 
 .word-review mark.possible-omission {
   text-decoration-style: dashed;
+}
+
+.transcript mark.possible-addition {
+  margin-inline: 0.1em;
 }
 
 .possible-substitutions {

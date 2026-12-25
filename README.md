@@ -2,11 +2,11 @@
 
 The current app uploads one audio clip, transcribes Arabic speech with Whisper,
 and returns a conservative ayah candidate, an uncertain result, or a rejection.
-For a matched ayah it can show possible substituted words and internal
-omissions; these are tentative ASR comparisons, not confirmed recitation
-mistakes. Edge omissions are not flagged because the recording may be partial.
-It does not identify extra words, record from the browser, or support
-continuous recitation.
+For a matched ayah it can show possible substituted words, internal omissions,
+and internal extra words; these are tentative ASR comparisons, not confirmed
+recitation mistakes. Edge differences are not flagged because the recording
+may be partial. It does not record from the browser or support continuous
+recitation.
 
 ## Backend
 
