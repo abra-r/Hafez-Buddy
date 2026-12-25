@@ -97,10 +97,14 @@ export default function App() {
           return;
         }
 
-        setAudio(
-          new File(chunks, `recitation.${extension}`, { type: recordedType }),
+        const recordedAudio = new File(
+          chunks,
+          `recitation.${extension}`,
+          { type: recordedType },
         );
+        setAudio(recordedAudio);
         setError("");
+        void recognizeAudio(recordedAudio);
       };
 
       recorder.start();
@@ -199,16 +203,14 @@ export default function App() {
     );
   }
 
-  async function submitAudio(event) {
-    event.preventDefault();
-    if (!audio) return;
-
+  async function recognizeAudio(audioFile) {
+    if (!audioFile) return;
     setBusy(true);
     setResult(null);
     setError("");
 
     const body = new FormData();
-    body.append("audio", audio);
+    body.append("audio", audioFile);
 
     const controller = new AbortController();
     const timeoutId = window.setTimeout(() => controller.abort(), 5 * 60 * 1000);
@@ -236,15 +238,20 @@ export default function App() {
     }
   }
 
+  async function submitAudio(event) {
+    event.preventDefault();
+    await recognizeAudio(audio);
+  }
+
   return (
     <main className="shell">
       <section className="panel" aria-labelledby="page-title">
         <p className="eyebrow">Sprint 3 · Browser recording</p>
         <h1 id="page-title">Quran Recitation Checker</h1>
         <p className="intro">
-          Record or upload one recitation clip to identify a likely ayah and
-          review possible word differences. These are tentative ASR comparisons,
-          not confirmed recitation mistakes.
+          Record one ayah and stop to get feedback, or upload a recitation clip.
+          Possible word differences are tentative ASR comparisons, not confirmed
+          recitation mistakes.
         </p>
 
         <form onSubmit={submitAudio}>
@@ -263,7 +270,7 @@ export default function App() {
                 type="button"
                 onClick={stopRecording}
               >
-                Stop recording
+                Stop and get feedback
               </button>
             )}
             {recording && (
@@ -290,7 +297,7 @@ export default function App() {
             }}
           />
           <button type="submit" disabled={!audio || busy || recording}>
-            {busy ? "Checking… This may take several minutes" : "Identify ayah"}
+            {busy ? "Checking… This may take several minutes" : "Identify uploaded audio"}
           </button>
           {audio && <span className="selected-audio">{audio.name}</span>}
         </form>

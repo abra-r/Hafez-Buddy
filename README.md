@@ -1,12 +1,15 @@
 # Quran Recitation Checker
 
-The current app uploads one audio clip, transcribes Arabic speech with Whisper,
-and returns a conservative ayah candidate, an uncertain result, or a rejection.
+The current app records or accepts one audio clip, transcribes Arabic speech
+with Whisper, and returns a conservative ayah candidate, an uncertain result,
+or a rejection.
 For a matched ayah it can show possible substituted words, internal omissions,
 and internal extra words; these are tentative ASR comparisons, not confirmed
 recitation mistakes. Edge differences are not flagged because the recording
 may be partial. Users can record a clip in a supported browser or upload an
-audio file; continuous recitation is not supported.
+audio file. Stopping a browser recording submits that one-ayah clip and shows
+the result; uploaded files are submitted with the button. Continuous
+recitation is not supported.
 
 ## Backend
 
