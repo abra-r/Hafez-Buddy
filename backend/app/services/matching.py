@@ -9,11 +9,14 @@ from app.config import Settings
 from app.models import QuranAyah
 from app.schemas import (
     AyahCandidate,
+    PossibleOmission,
     PossibleSubstitution,
     RecognitionResponse,
     RecognitionStatus,
 )
 from app.services.asr import Transcript
+
+_AlignmentOpcode = tuple[str, int, int, int, int]
 
 
 @dataclass(frozen=True)
@@ -47,15 +50,10 @@ def normalize_for_comparison(text: str) -> str:
     return " ".join("".join(normalized).split())
 
 
-def find_possible_substitutions(
+def _align_words(
     canonical_text: str,
     transcript_text: str,
-) -> list[PossibleSubstitution]:
-    """Identify replace operations between normalized words as substitutions.
-
-    Unequal-length replacement blocks are left for future missing/extra-word
-    analysis rather than being reported as confirmed substitutions.
-    """
+) -> tuple[list[str], list[str], list[_AlignmentOpcode]]:
     canonical_display_words = canonical_text.strip().split()
     transcript_display_words = transcript_text.strip().split()
     canonical_words = [
@@ -69,6 +67,24 @@ def find_possible_substitutions(
         b=transcript_words,
         autojunk=False,
     )
+    return canonical_display_words, transcript_display_words, matcher.get_opcodes()
+
+
+def find_possible_substitutions(
+    canonical_text: str,
+    transcript_text: str,
+) -> list[PossibleSubstitution]:
+    """Identify equal-length replacement blocks as possible substitutions."""
+    canonical_display_words, transcript_display_words, opcodes = _align_words(
+        canonical_text,
+        transcript_text,
+    )
+    canonical_words = [
+        normalize_for_comparison(word) for word in canonical_display_words
+    ]
+    transcript_words = [
+        normalize_for_comparison(word) for word in transcript_display_words
+    ]
 
     substitutions: list[PossibleSubstitution] = []
     for (
@@ -77,7 +93,7 @@ def find_possible_substitutions(
         canonical_end,
         transcript_start,
         transcript_end,
-    ) in matcher.get_opcodes():
+    ) in opcodes:
         if tag != "replace":
             continue
         if canonical_end - canonical_start != transcript_end - transcript_start:
@@ -99,6 +115,50 @@ def find_possible_substitutions(
                     )
                 )
     return substitutions
+
+
+def find_possible_omissions(
+    canonical_text: str,
+    transcript_text: str,
+) -> list[PossibleOmission]:
+    """Flag canonical words omitted between matching words, not partial-clip edges."""
+    canonical_display_words, _, opcodes = _align_words(
+        canonical_text,
+        transcript_text,
+    )
+    canonical_words = [
+        normalize_for_comparison(word) for word in canonical_display_words
+    ]
+    transcript_words = normalize_for_comparison(transcript_text).split()
+    omissions: list[PossibleOmission] = []
+
+    for opcode_index, (
+        tag,
+        canonical_start,
+        canonical_end,
+        _,
+        _,
+    ) in enumerate(opcodes):
+        if tag != "delete" or opcode_index == 0 or opcode_index == len(opcodes) - 1:
+            continue
+        if opcodes[opcode_index - 1][0] != "equal":
+            continue
+        if opcodes[opcode_index + 1][0] != "equal":
+            continue
+        omitted_words = canonical_words[canonical_start:canonical_end]
+        if any(
+            canonical_words.count(word) != 1 or transcript_words.count(word) != 0
+            for word in omitted_words
+        ):
+            continue
+        omissions.extend(
+            PossibleOmission(
+                canonical_word=canonical_display_words[word_index],
+                canonical_word_index=word_index,
+            )
+            for word_index in range(canonical_start, canonical_end)
+        )
+    return omissions
 
 
 def identify_ayah(
@@ -165,12 +225,17 @@ def identify_ayah(
             best.ayah.text,
             transcript.text,
         )
+        possible_omissions = find_possible_omissions(
+            best.ayah.text,
+            transcript.text,
+        )
         return RecognitionResponse(
             status=RecognitionStatus.MATCHED,
             transcript=transcript.text,
             candidate=candidate,
             reason="strong_unique_text_match",
             possible_substitutions=possible_substitutions,
+            possible_omissions=possible_omissions,
         )
     if best.score < settings.reject_max_score:
         if transcript_word_count < 4:

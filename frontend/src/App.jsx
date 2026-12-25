@@ -13,7 +13,13 @@ export default function App() {
     const substitutions = new Map(
       (result.possible_substitutions ?? []).map((item) => [
         item.canonical_word_index,
-        item,
+        { type: "substitution", ...item },
+      ]),
+    );
+    const omissions = new Map(
+      (result.possible_omissions ?? []).map((item) => [
+        item.canonical_word_index,
+        { type: "omission", ...item },
       ]),
     );
     const words = result.candidate.text.trim().split(/\s+/);
@@ -21,11 +27,15 @@ export default function App() {
     return (
       <p className="arabic word-review" lang="ar" dir="rtl">
         {words.map((word, index) => {
-          const substitution = substitutions.get(index);
-          return substitution ? (
+          const issue = omissions.get(index) ?? substitutions.get(index);
+          return issue ? (
             <mark
-              className="possible-substitution"
-              title={`Possible substitution: “${substitution.transcript_word}”`}
+              className={`possible-${issue.type}`}
+              title={
+                issue.type === "omission"
+                  ? "Possible omitted word"
+                  : `Possible substitution: “${issue.transcript_word}”`
+              }
               key={`${word}-${index}`}
             >
               {word}
@@ -78,12 +88,12 @@ export default function App() {
   return (
     <main className="shell">
       <section className="panel" aria-labelledby="page-title">
-        <p className="eyebrow">Sprint 2 · Possible substitutions</p>
+        <p className="eyebrow">Sprint 2 · Word review</p>
         <h1 id="page-title">Quran Recitation Checker</h1>
         <p className="intro">
           Upload one recitation clip to identify a likely ayah and review
-          possible substituted words. These are tentative ASR comparisons,
-          not confirmed recitation mistakes.
+          possible substituted or omitted words. These are tentative ASR
+          comparisons, not confirmed recitation mistakes.
         </p>
 
         <form onSubmit={submitAudio}>
@@ -119,14 +129,21 @@ export default function App() {
             {result.candidate && (
               renderCanonicalWords(result)
             )}
-            {result.status === "matched" && (result.possible_substitutions?.length ?? 0) > 0 && (
+            {result.status === "matched" &&
+              ((result.possible_substitutions?.length ?? 0) > 0 ||
+                (result.possible_omissions?.length ?? 0) > 0) && (
               <div className="possible-substitutions">
-                <strong>Possible substitutions</strong>
+                <strong>Possible word differences</strong>
                 <p>These are tentative ASR comparisons, not confirmed recitation mistakes.</p>
                 <ul>
-                  {result.possible_substitutions.map((item) => (
+                  {(result.possible_substitutions ?? []).map((item) => (
                     <li key={`${item.canonical_word_index}-${item.canonical_word}`}>
                       {item.canonical_word} → {item.transcript_word}
+                    </li>
+                  ))}
+                  {(result.possible_omissions ?? []).map((item) => (
+                    <li key={`omission-${item.canonical_word_index}`}>
+                      Possible omission: {item.canonical_word}
                     </li>
                   ))}
                 </ul>

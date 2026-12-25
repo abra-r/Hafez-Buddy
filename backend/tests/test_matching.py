@@ -5,6 +5,7 @@ from app.models import QuranAyah
 from app.schemas import RecognitionStatus
 from app.services.asr import Transcript
 from app.services.matching import (
+    find_possible_omissions,
     find_possible_substitutions,
     identify_ayah,
     normalize_for_comparison,
@@ -152,3 +153,44 @@ def test_unequal_replace_block_is_not_reported_as_substitution() -> None:
     )
 
     assert substitutions == []
+
+
+def test_internal_omitted_word_is_reported_with_canonical_index() -> None:
+    omissions = find_possible_omissions(
+        "واحد اثنان ثلاثة أربعة",
+        "واحد ثلاثة أربعة",
+    )
+
+    assert len(omissions) == 1
+    assert omissions[0].canonical_word == "اثنان"
+    assert omissions[0].canonical_word_index == 1
+
+
+def test_partial_recitation_edge_is_not_reported_as_an_omission() -> None:
+    omissions = find_possible_omissions(
+        "اللفظ الأول اللفظ الثاني اللفظ الثالث",
+        "اللفظ الثاني اللفظ الثالث",
+    )
+
+    assert omissions == []
+
+
+def test_matched_ayah_returns_possible_internal_omissions() -> None:
+    result = identify_ayah(
+        Transcript("واحد ثلاثة أربعة", -0.2, 0.01),
+        [make_ayah(1, 1, "واحد اثنان ثلاثة أربعة")],
+        Settings(match_min_score=0.7, match_min_margin=0.05),
+    )
+
+    assert result.status is RecognitionStatus.MATCHED
+    assert len(result.possible_omissions) == 1
+    assert result.possible_omissions[0].canonical_word == "اثنان"
+
+
+def test_ambiguous_repeated_word_alignment_does_not_flag_omissions() -> None:
+    omissions = find_possible_omissions(
+        "اللفظ الأول اللفظ الثاني اللفظ الثالث",
+        "اللفظ الأول اللفظ الثالث",
+    )
+
+    assert omissions == []

@@ -115,7 +115,8 @@ button:disabled {
   overflow-wrap: anywhere;
 }
 
-.word-review mark.possible-substitution {
+.word-review mark.possible-substitution,
+.word-review mark.possible-omission {
   margin-inline: 0.12em;
   padding: 0.05em 0.18em;
   border-radius: 0.25em;
@@ -123,6 +124,10 @@ button:disabled {
   background: #ffd8d8;
   text-decoration: underline;
   text-decoration-thickness: 2px;
+}
+
+.word-review mark.possible-omission {
+  text-decoration-style: dashed;
 }
 
 .possible-substitutions {
